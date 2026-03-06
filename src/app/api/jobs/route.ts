@@ -101,9 +101,12 @@ export async function POST(req: NextRequest) {
       }
       
       const data = await response.json();
-      
-      // Usually it returns an operation/job ID to poll
-      const operationId = data.name || data.operationId || data.jobId || "mock_job_id_" + Date.now();
+
+      // The Gemini API returns an operation name to poll for status
+      const operationId = data.name || data.operationId || data.jobId;
+      if (!operationId) {
+        throw new Error("Gemini API did not return a job ID in the response");
+      }
 
       // Update job with provider ID
       await prisma.videoJob.update({
@@ -115,11 +118,11 @@ export async function POST(req: NextRequest) {
       })
 
       return NextResponse.json({ jobId: job.id })
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (genError: any) {
+    } catch (genError) {
       // If generation fails to start, refund credits and mark failed
+      const errMsg = genError instanceof Error ? genError.message : "Failed to start generation"
       console.error("Video generation start failed:", genError)
-      
+
       await prisma.$transaction([
         prisma.user.update({
           where: { id: session.user.id },
@@ -127,9 +130,9 @@ export async function POST(req: NextRequest) {
         }),
         prisma.videoJob.update({
           where: { id: job.id },
-          data: { 
-            status: "failed", 
-            error: genError.message || "Failed to start generation" 
+          data: {
+            status: "failed",
+            error: errMsg
           }
         })
       ])
@@ -140,9 +143,8 @@ export async function POST(req: NextRequest) {
       )
     }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } catch (error: any) {
-    if (error.message === "INSUFFICIENT_CREDITS") {
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_CREDITS") {
       return NextResponse.json({ error: "Insufficient credits" }, { status: 402 })
     }
     

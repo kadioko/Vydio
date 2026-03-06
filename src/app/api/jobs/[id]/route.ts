@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import prisma from "@/lib/prisma"
+import { CREDIT_COSTS, DurationOption } from "@/lib/config/pricing"
 
 export async function GET(
   req: NextRequest,
@@ -62,9 +63,7 @@ export async function GET(
             newError = data.error.message || "Unknown generation error";
             
             // Refund credits on failure
-            const creditCost = job.durationSeconds === 4 ? 1 : 
-                               job.durationSeconds === 10 ? 2 : 
-                               job.durationSeconds === 30 ? 5 : 9;
+            const creditCost = CREDIT_COSTS[job.durationSeconds as DurationOption] ?? 1;
             
             await prisma.user.update({
               where: { id: session.user.id },

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import prisma from "@/lib/prisma"
+import { Prisma } from "@prisma/client"
 import crypto from "crypto"
 
 export async function POST(req: NextRequest) {
@@ -35,11 +36,10 @@ export async function POST(req: NextRequest) {
 
     // Process event based on type
     if (event.type === "payment.succeeded") {
-      const paymentData = event.data
-      
+      const paymentData = event.data as { reference: string; id: string }
+
       // Use transaction to ensure both operations succeed or fail together
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await prisma.$transaction(async (tx: any) => {
+      await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const payment = await tx.payment.findUnique({
           where: { id: paymentData.reference }
         })
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
         })
       })
     } else if (event.type === "payment.failed") {
-      const paymentData = event.data
+      const paymentData = event.data as { reference: string }
       await prisma.payment.update({
         where: { id: paymentData.reference },
         data: { status: "failed" }
@@ -77,6 +77,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error("Webhook processing error:", error)
+    // Return 500 so the payment provider retries the webhook
     return NextResponse.json(
       { error: "Webhook processing failed" },
       { status: 500 }
